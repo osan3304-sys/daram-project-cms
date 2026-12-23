@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>DARAM Project CMS 1.0</title>
+  <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/layout.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+</head>
+<body>
+  <a href="#mainContent" class="skip-link">본문으로 바로가기</a>
+
+  <!-- 1. LOGIN SCREEN (No public signup) -->
+  <section id="loginView" class="auth-gate" hidden aria-label="관리자 로그인">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="/assets/brand/logo-light.svg" alt="DARAM Project CMS" class="brand-logo auth-logo" />
+        <span class="auth-service-name">Project CMS</span>
+      </div>
+      <div class="auth-heading">
+        <h1>내부 프로젝트 관리 로그인</h1>
+        <p>관리자가 발급한 계정으로 로그인해 주세요. 일반 회원가입은 제공하지 않습니다.</p>
+      </div>
+      <form id="loginForm" class="auth-form" novalidate>
+        <div class="field">
+          <label for="loginUsername" class="field-label">아이디 <span class="req" aria-hidden="true">*</span></label>
+          <input type="text" id="loginUsername" name="username" class="input" autocomplete="username" required placeholder="아이디 입력" />
+        </div>
+        <div class="field">
+          <label for="loginPassword" class="field-label">비밀번호 <span class="req" aria-hidden="true">*</span></label>
+          <div class="input-pw-wrap">
+            <input type="password" id="loginPassword" name="password" class="input" autocomplete="current-password" required placeholder="비밀번호 입력" />
+            <button type="button" id="toggleLoginPw" class="pw-toggle-btn" aria-label="비밀번호 표시" title="비밀번호 표시">
+              <span id="toggleLoginPwIcon"></span>
+            </button>
+          </div>
+        </div>
+        <div id="loginError" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-block">로그인</button>
+      </form>
+      <div class="auth-footer-note">
+        <span class="lime-dot" aria-hidden="true"></span>
+        <span>HttpOnly 세션 인증 · 내부 업무 전용</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. FIRST-LOGIN PASSWORD CHANGE SCREEN -->
+  <section id="forcePasswordView" class="auth-gate" hidden aria-label="초기 비밀번호 변경">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="/assets/brand/logo-light.svg" alt="DARAM Project CMS" class="brand-logo auth-logo" />
+        <span class="auth-service-name">Project CMS</span>
+      </div>
+      <div class="auth-heading">
+        <h1>초기 비밀번호 변경</h1>
+        <p id="forcePwDesc">보안을 위해 첫 로그인 시 새 비밀번호(8자 이상)를 설정해야 합니다.</p>
+      </div>
+      <form id="forcePasswordForm" class="auth-form" novalidate>
+        <div class="field">
+          <label for="forceCurrentPw" class="field-label">현재(임시) 비밀번호 <span class="req">*</span></label>
+          <input type="password" id="forceCurrentPw" class="input" autocomplete="current-password" required placeholder="발급받은 임시 비밀번호 입력" />
+        </div>
+        <div class="field">
+          <label for="forceNewPw" class="field-label">새 비밀번호 <span class="req">*</span></label>
+          <input type="password" id="forceNewPw" class="input" autocomplete="new-password" required minlength="8" placeholder="8자 이상 새 비밀번호" />
+        </div>
+        <div class="field">
+          <label for="forceConfirmPw" class="field-label">새 비밀번호 확인 <span class="req">*</span></label>
+          <input type="password" id="forceConfirmPw" class="input" autocomplete="new-password" required minlength="8" placeholder="새 비밀번호 다시 입력" />
+        </div>
+        <div id="forcePwError" class="inline-alert inline-alert-danger" role="alert" hidden></div>
+        <div class="form-actions-row">
+          <button type="button" id="forceLogoutBtn" class="btn btn-secondary">로그아웃</button>
+          <button type="submit" id="forcePwSubmitBtn" class="btn btn-primary">비밀번호 변경 후 시작</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- 3. MAIN APPLICATION SHELL (Full-Height Left Sidebar + Pure White Workspace) -->
+  <div id="appShell" class="app-shell" hidden>
+    <div id="mobileBackdrop" class="mobile-backdrop" hidden></div>
+
+    <!-- Left Navigation Rail -->
+    <aside id="appSidebar" class="sidebar" aria-label="주 메뉴">
+      <div class="sidebar-top">
+        <div class="sidebar-brand-row">
+          <a href="#/dashboard" class="sidebar-brand" aria-label="DARAM Project CMS 대시보드">
+            <img src="/assets/brand/logo-light.svg" alt="DARAM Project CMS" class="brand-logo sidebar-logo" />
+            <span class="sidebar-service">Project CMS</span>
+          </a>
+          <button type="button" id="closeMobileMenuBtn" class="icon-btn mobile-only" aria-label="메뉴 닫기">
+            <span id="closeMobileMenuIcon"></span>
+          </button>
+        </div>
+
+        <form id="globalSearchForm" class="sidebar-search" role="search" aria-label="프로젝트 빠른 검색">
+          <span class="search-icon" id="globalSearchIcon" aria-hidden="true"></span>
+          <input type="search" id="globalSearchInput" class="sidebar-search-input" placeholder="프로젝트 · 고객사 검색" aria-label="프로젝트 검색" />
+        </form>
+
+        <nav class="sidebar-nav" aria-label="CMS 메뉴">
+          <a href="#/dashboard" class="nav-item" data-nav="dashboard" title="대시보드">
+            <span class="nav-icon" data-icon="dashboard" aria-hidden="true"></span>
+            <span class="nav-label">대시보드</span>
+          </a>
+
+          <div class="nav-group-label" aria-hidden="true">워크스페이스</div>
+
+          <a href="#/projects" class="nav-item" data-nav="projects" title="프로젝트 관리">
+            <span class="nav-icon" data-icon="projects" aria-hidden="true"></span>
+            <span class="nav-label">프로젝트 관리</span>
+          </a>
+          <a href="#/accounts" class="nav-item" data-nav="accounts" id="navAccountsItem" title="계정 관리" hidden>
+            <span class="nav-icon" data-icon="accounts" aria-hidden="true"></span>
+            <span class="nav-label">계정 관리</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-status-note">
+          <span class="lime-dot" aria-hidden="true"></span>
+          <span class="nav-label">내부 업무 전용</span>
+        </div>
+        <button type="button" id="sidebarCollapseBtn" class="sidebar-collapse-btn desktop-only" aria-label="사이드바 접기" aria-expanded="true">
+          <span class="nav-icon" id="sidebarCollapseIcon" aria-hidden="true"></span>
+          <span class="nav-label" id="sidebarCollapseLabel">사이드바 접기</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Right Workspace Column -->
+    <div class="workspace-col">
+      <header class="topbar" role="banner">
+        <div class="topbar-left">
+          <button type="button" id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="메뉴 열기" aria-expanded="false" aria-controls="appSidebar">
+            <span id="mobileMenuIcon"></span>
+          </button>
+          <span id="topbarPageTitle" class="topbar-page-title">대시보드</span>
+        </div>
+
+        <div class="topbar-right">
+          <div class="user-pill" id="topbarUserBadge">
+            <span class="user-avatar" id="topbarUserInitial" aria-hidden="true">김</span>
+            <div class="user-meta">
+              <span class="user-name" id="topbarUserName">-</span>
+              <span class="user-role" id="topbarUserRole">-</span>
+            </div>
+          </div>
+          <button type="button" id="topbarChangePwBtn" class="btn btn-ghost btn-sm" title="비밀번호 변경">비밀번호 변경</button>
+          <button type="button" id="logoutBtn" class="btn btn-secondary btn-sm">로그아웃</button>
+        </div>
+      </header>
+
+      <main id="mainContent" class="main-content" tabindex="-1">
+        <div class="loading-box">
+          <div class="spinner" aria-hidden="true"></div>
+          <p>화면을 불러오는 중입니다...</p>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Shared Modal Root -->
+  <div id="modalRoot" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-panel" id="modalPanel">
+      <div class="modal-header">
+        <h2 id="modalTitle" class="modal-title"></h2>
+        <button type="button" id="modalCloseBtn" class="icon-btn" aria-label="닫기">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Shared Toast Root -->
+  <div id="toastRoot" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

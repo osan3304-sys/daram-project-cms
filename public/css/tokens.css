@@ -1,0 +1,160 @@
+/* DARAM Project CMS 1.0 — Design Tokens (Clean Editorial Workspace Style) */
+
+:root {
+  /* Color Palette — Pure white workspace, subtle warm-neutral sidebar, hairline dividers, restrained green */
+  --color-canvas: #FFFFFF;
+  --color-sidebar: #F9F9F8;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F7F8F7;
+  --color-surface-hover: #F1F4F2;
+  --color-nav-active: #EDF3EE;
+  --color-text-primary: #141715;
+  --color-text-secondary: #424A45;
+  --color-text-muted: #58625C;
+  --color-border: #E5E8E6;
+  --color-border-strong: #CDD5D0;
+  --color-brand-lime: #66C303;
+  --color-action-primary: #16683F;
+  --color-action-primary-hover: #105532;
+  --color-on-primary: #FFFFFF;
+  --color-action-tint: #E9F4ED;
+  --color-success: #14633B;
+  --color-warning: #8A4B00;
+  --color-warning-tint: #FFF4DF;
+  --color-danger: #A61B22;
+  --color-danger-tint: #FDEBEC;
+  --color-info: #224D8A;
+  --color-info-tint: #EAF1FC;
+
+  /* Typography — Body/Nav/Table 16px+, Auxiliary min 14px, Line-height ~1.55 */
+  --font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-base: 1rem;        /* 16px */
+  --text-md: 1.0625rem;     /* 17px */
+  --text-lg: 1.1875rem;     /* 19px */
+  --text-sm: 0.9375rem;     /* 15px */
+  --text-aux: 0.875rem;     /* 14px minimum for auxiliary/caption/badge text */
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radii — Crisp, restrained modern SaaS geometry */
+  --radius-card: 12px;
+  --radius-panel: 12px;
+  --radius-nav: 8px;
+  --radius-button: 10px;
+  --radius-input: 10px;
+  --radius-badge: 999px;
+  --radius-modal: 16px;
+
+  /* Layout & Touch Targets */
+  --header-height: 58px;
+  --sidebar-expanded: 244px;
+  --sidebar-collapsed: 72px;
+  --main-padding: 28px;
+  --card-gap: 20px;
+  --max-content-width: 1440px;
+  --table-row-min-h: 56px;
+  --icon-size: 20px;
+  --btn-min-h: 44px;
+  --control-min-h: 44px;
+  --mobile-touch-min: 44px;
+
+  /* Elevation — Whisper-light hairline priority */
+  --shadow-card: 0 1px 2px rgba(20, 23, 21, 0.03);
+  --shadow-overlay: 0 16px 40px rgba(20, 23, 21, 0.14);
+
+  /* Transitions */
+  --ease-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--color-canvas);
+  color: var(--color-text-primary);
+  font-family: var(--font-family);
+  font-size: var(--text-base);
+  font-weight: 450;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+img, svg {
+  display: block;
+  max-width: 100%;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--color-action-primary);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--color-action-primary);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.skip-link {
+  position: absolute;
+  top: -100px;
+  left: 16px;
+  z-index: 1000;
+  padding: 12px 18px;
+  background: var(--color-action-primary);
+  color: var(--color-on-primary);
+  border-radius: var(--radius-button);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+.brand-logo {
+  height: auto;
+  object-fit: contain;
+}

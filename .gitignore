@@ -1,0 +1,13 @@
+# Local runtime data, private uploads, and secrets (NEVER commit)
+data/
+storage/
+.secrets/
+server/bin/
+node_modules/
+.netlify/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db

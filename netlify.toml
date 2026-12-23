@@ -1,0 +1,24 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  publish = "public"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+# Baseline security headers for static CDN responses
+# Note: API (/api/*) security headers are set directly inside netlify/functions/_lib/http.ts
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "same-origin"
+    X-Robots-Tag = "noindex, nofollow, noarchive"
+
+# SPA history fallback for static routes (non-forced so static files and /api/* functions win)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

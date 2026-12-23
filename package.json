@@ -1,0 +1,25 @@
+{
+  "name": "daram-project-cms",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DARAM Project CMS 1.0 — Netlify Functions, Netlify Database (PostgreSQL), and Netlify Blobs candidate",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "netlify dev",
+    "db:migrate": "netlify database migrations apply",
+    "db:status": "netlify database status --json"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0",
+    "@netlify/database": "^2.0.6",
+    "@netlify/functions": "^7.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}
