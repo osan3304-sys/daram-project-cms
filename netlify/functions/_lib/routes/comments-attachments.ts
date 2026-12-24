@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "@netlify/functions";
-import { addAudit, canAccessProject } from "../auth.js";
+import { addAudit, canAccessProject, canEditProject } from "../auth.js";
 import { getAttachmentsStore } from "../blobs.js";
 import { db } from "../db.js";
 import {
@@ -38,12 +38,17 @@ function getExtension(filename: string): string {
   return filename.slice(dot).toLowerCase();
 }
 
-async function buildCommentDto(c: CommentRow, viewer: AuthContext["user"]): Promise<Record<string, unknown>> {
+async function buildCommentDto(
+  c: CommentRow,
+  viewer: AuthContext["user"],
+  canEditProj = true
+): Promise<Record<string, unknown>> {
   const [authorRows, attRows] = await Promise.all([
     db.sql<{ display_name: string; role: string }>`SELECT display_name, role FROM users WHERE id = ${c.author_id}::uuid LIMIT 1`,
     db.sql<AttachmentRow>`SELECT * FROM attachments WHERE comment_id = ${c.id}::uuid AND is_deleted = FALSE ORDER BY created_at ASC`
   ]);
   const author = authorRows[0];
+  const isSuperAdmin = viewer.role === "super_admin";
   return {
     id: c.id,
     projectId: c.project_id,
@@ -55,9 +60,9 @@ async function buildCommentDto(c: CommentRow, viewer: AuthContext["user"]): Prom
     editedAt: toIsoTimestamp(c.edited_at),
     isDeleted: c.is_deleted,
     deletedAt: toIsoTimestamp(c.deleted_at),
-    canEdit: !c.is_deleted && c.author_id === viewer.id,
-    canDelete: !c.is_deleted && (c.author_id === viewer.id || viewer.role === "super_admin"),
-    canRestore: c.is_deleted && (c.author_id === viewer.id || viewer.role === "super_admin"),
+    canEdit: !c.is_deleted && canEditProj && c.author_id === viewer.id,
+    canDelete: !c.is_deleted && (isSuperAdmin || (canEditProj && c.author_id === viewer.id)),
+    canRestore: c.is_deleted && (isSuperAdmin || (canEditProj && c.author_id === viewer.id)),
     attachments: attRows.map((a) => ({
       id: a.id,
       projectId: a.project_id,
@@ -88,7 +93,7 @@ export async function handleCreateComment(
   const projRows = await db.sql<ProjectRow>`SELECT * FROM projects WHERE id = ${projectId}::uuid LIMIT 1`;
   const proj = projRows[0];
   if (!proj) throw new HttpError(404, "프로젝트를 찾을 수 없습니다.", "NOT_FOUND");
-  if (!(await canAccessProject(auth.user, proj))) {
+  if (!(await canEditProject(auth.user, proj))) {
     throw new HttpError(403, "이 프로젝트에 댓글을 작성할 권한이 없습니다.", "FORBIDDEN");
   }
 
@@ -131,7 +136,7 @@ export async function handleUpdateComment(
   const projRows = await db.sql<ProjectRow>`SELECT * FROM projects WHERE id = ${projectId}::uuid LIMIT 1`;
   const proj = projRows[0];
   if (!proj) throw new HttpError(404, "프로젝트를 찾을 수 없습니다.", "NOT_FOUND");
-  if (!(await canAccessProject(auth.user, proj))) throw new HttpError(403, "권한이 없습니다.", "FORBIDDEN");
+  if (!(await canEditProject(auth.user, proj))) throw new HttpError(403, "권한이 없습니다.", "FORBIDDEN");
 
   const cRows = await db.sql<CommentRow>`
     SELECT * FROM comments WHERE id = ${commentId}::uuid AND project_id = ${proj.id}::uuid LIMIT 1
@@ -177,7 +182,7 @@ export async function handleDeleteOrRestoreComment(
   const projRows = await db.sql<ProjectRow>`SELECT * FROM projects WHERE id = ${projectId}::uuid LIMIT 1`;
   const proj = projRows[0];
   if (!proj) throw new HttpError(404, "프로젝트를 찾을 수 없습니다.", "NOT_FOUND");
-  if (!(await canAccessProject(auth.user, proj))) throw new HttpError(403, "권한이 없습니다.", "FORBIDDEN");
+  if (!(await canEditProject(auth.user, proj))) throw new HttpError(403, "권한이 없습니다.", "FORBIDDEN");
 
   const cRows = await db.sql<CommentRow>`
     SELECT * FROM comments WHERE id = ${commentId}::uuid AND project_id = ${proj.id}::uuid LIMIT 1
@@ -231,7 +236,7 @@ export async function handleUploadAttachments(
   const projRows = await db.sql<ProjectRow>`SELECT * FROM projects WHERE id = ${projectId}::uuid LIMIT 1`;
   const proj = projRows[0];
   if (!proj) throw new HttpError(404, "프로젝트를 찾을 수 없습니다.", "NOT_FOUND");
-  if (!(await canAccessProject(auth.user, proj))) {
+  if (!(await canEditProject(auth.user, proj))) {
     throw new HttpError(403, "이 프로젝트에 파일을 첨부할 권한이 없습니다.", "FORBIDDEN");
   }
 
@@ -283,7 +288,7 @@ export async function handleUploadAttachments(
     parsedFiles.push({ origName, mime, bytes });
   }
 
-  const store = getAttachmentsStore();
+  const store = getAttachmentsStore(context);
   const created: Array<Record<string, unknown>> = [];
 
   for (const pf of parsedFiles) {
@@ -340,7 +345,11 @@ export async function handleUploadAttachments(
   return jsonResponse(201, { attachments: created });
 }
 
-export async function handleDownloadAttachment(auth: AuthContext, attachmentId: string): Promise<Response> {
+export async function handleDownloadAttachment(
+  auth: AuthContext,
+  context: Context,
+  attachmentId: string
+): Promise<Response> {
   if (!isUuid(attachmentId)) throw new HttpError(404, "첨부파일을 찾을 수 없습니다.", "NOT_FOUND");
 
   const attRows = await db.sql<AttachmentRow>`
@@ -355,7 +364,7 @@ export async function handleDownloadAttachment(auth: AuthContext, attachmentId: 
     throw new HttpError(403, "이 첨부파일을 다운로드할 권한이 없습니다.", "FORBIDDEN");
   }
 
-  const store = getAttachmentsStore();
+  const store = getAttachmentsStore(context);
   const data = await store.get(att.storage_key, { type: "arrayBuffer", consistency: "strong" });
   if (data === null) {
     throw new HttpError(404, "저장소에서 파일을 찾을 수 없습니다.", "FILE_MISSING");
@@ -389,8 +398,14 @@ export async function handleDeleteAttachment(
   const att = attRows[0];
   if (!att) throw new HttpError(404, "첨부파일을 찾을 수 없습니다.", "NOT_FOUND");
 
-  if (att.uploader_id !== auth.user.id && auth.user.role !== "super_admin") {
-    throw new HttpError(403, "첨부파일을 삭제할 권한이 없습니다.", "FORBIDDEN");
+  if (auth.user.role !== "super_admin") {
+    const projRows = await db.sql<ProjectRow>`
+      SELECT * FROM projects WHERE id = ${att.project_id}::uuid LIMIT 1
+    `;
+    const proj = projRows[0];
+    if (!proj || !(await canEditProject(auth.user, proj)) || att.uploader_id !== auth.user.id) {
+      throw new HttpError(403, "첨부파일을 삭제할 권한이 없습니다.", "FORBIDDEN");
+    }
   }
 
   await db.sql`UPDATE attachments SET is_deleted = TRUE WHERE id = ${att.id}::uuid`;

@@ -127,7 +127,7 @@ async function routeApi(req: Request, context: Context): Promise<Response> {
   if (m && method === "POST") return handleUploadAttachments(req, auth, context, decodeURIComponent(m[1]));
 
   m = path.match(/^\/api\/attachments\/([^/]+)\/download$/);
-  if (m && method === "GET") return handleDownloadAttachment(auth, decodeURIComponent(m[1]));
+  if (m && method === "GET") return handleDownloadAttachment(auth, context, decodeURIComponent(m[1]));
 
   m = path.match(/^\/api\/attachments\/([^/]+)$/);
   if (m && method === "DELETE") return handleDeleteAttachment(req, auth, context, decodeURIComponent(m[1]));

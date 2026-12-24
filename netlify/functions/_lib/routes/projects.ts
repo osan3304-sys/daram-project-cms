@@ -10,8 +10,10 @@ import {
   requireSuperAdmin
 } from "../auth.js";
 import { decryptCipherParts, encryptSecret } from "../crypto.js";
-import { db } from "../db.js";
+import { db, withTransaction } from "../db.js";
 import {
+  businessTodayMidnightMs,
+  daysBetweenIsoAndToday,
   extractDomainFromUrl,
   getBool,
   getClientIp,
@@ -38,17 +40,7 @@ import {
 } from "../types.js";
 import { toSafeCredentialDto } from "./credentials.js";
 
-export function utcTodayMidnightMs(): number {
-  const now = new Date();
-  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-}
-
-export function daysBetweenIsoAndToday(isoDate: string, todayMs: number): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!m) return null;
-  const targetMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Math.round((targetMs - todayMs) / (24 * 60 * 60 * 1000));
-}
+export { businessTodayMidnightMs, daysBetweenIsoAndToday };
 
 export function evaluateProjectExpiry(hi: HostingInfoRow | null, todayMs: number): ExpirySummary {
   const res: ExpirySummary = {
@@ -158,15 +150,21 @@ export function toProjectSummaryDto(
   };
 }
 
-export function toHostingDto(hi: HostingInfoRow | null, websiteUrl: string | null): Record<string, unknown> {
+export function toHostingDto(
+  hi: HostingInfoRow | null,
+  websiteUrl: string | null,
+  todayMs: number = businessTodayMidnightMs()
+): Record<string, unknown> {
   if (!hi) {
     return {
       domainName: extractDomainFromUrl(websiteUrl),
       domainRegistrar: "",
       domainExpiresAt: "",
+      domainDaysLeft: null,
       hostingProvider: "",
       serverHost: "",
       hostingExpiresAt: "",
+      hostingDaysLeft: null,
       hostingAdminUrl: "",
       hostingAdminId: "",
       hasHostingAdminPassword: false,
@@ -179,6 +177,8 @@ export function toHostingDto(hi: HostingInfoRow | null, websiteUrl: string | nul
   }
   const domainExp = toIsoDateOnly(hi.domain_expires_at);
   const hostExp = toIsoDateOnly(hi.hosting_expires_at);
+  const domainDaysLeft = domainExp ? daysBetweenIsoAndToday(domainExp, todayMs) : null;
+  const hostingDaysLeft = hostExp ? daysBetweenIsoAndToday(hostExp, todayMs) : null;
   const hasHostingPw = Boolean(hi.hosting_admin_pw_ciphertext);
   const hasData = Boolean(
     hi.domain_name ||
@@ -200,9 +200,11 @@ export function toHostingDto(hi: HostingInfoRow | null, websiteUrl: string | nul
     domainName: hi.domain_name || "",
     domainRegistrar: hi.domain_registrar || "",
     domainExpiresAt: domainExp,
+    domainDaysLeft,
     hostingProvider: hi.hosting_provider || "",
     serverHost: hi.server_host || "",
     hostingExpiresAt: hostExp,
+    hostingDaysLeft,
     hostingAdminUrl: hi.hosting_admin_url || "",
     hostingAdminId: hi.hosting_admin_id || "",
     hasHostingAdminPassword: hasHostingPw,
@@ -214,13 +216,30 @@ export function toHostingDto(hi: HostingInfoRow | null, websiteUrl: string | nul
   };
 }
 
-async function upsertHostingInfoFromBody(
-  projectId: string,
+interface ParsedHostingInput {
+  domainName: string;
+  domainRegistrar: string;
+  domainExpiresAt: string | null;
+  hasProviderKey: boolean;
+  hostingProvider: string;
+  serverHost: string;
+  hostingExpiresAt: string | null;
+  hostingAdminUrl: string;
+  hostingAdminId: string;
+  hostingAdminPassword: string;
+  clearHostingAdminPassword: boolean;
+  githubRepoUrl: string;
+  deployProvider: string;
+  deployAdminUrl: string;
+  serverNotes: string;
+}
+
+function parseAndAuthorizeHostingInfo(
   body: Record<string, unknown>,
   canManageSecrets: boolean
-): Promise<void> {
+): ParsedHostingInput | null {
   const hiMap = body.hostingInfo;
-  if (!hiMap || typeof hiMap !== "object" || Array.isArray(hiMap)) return;
+  if (!hiMap || typeof hiMap !== "object" || Array.isArray(hiMap)) return null;
   const h = hiMap as Record<string, unknown>;
 
   const domainName = getStr(h, "domainName").trim();
@@ -243,26 +262,41 @@ async function upsertHostingInfoFromBody(
     throw new HttpError(403, "호스팅 패스워드를 변경할 권한이 없습니다.", "FORBIDDEN");
   }
 
-  const existingRows = await db.sql<HostingInfoRow>`
-    SELECT * FROM hosting_info WHERE project_id = ${projectId}::uuid LIMIT 1
-  `;
-  const existing = existingRows[0] || null;
+  return {
+    domainName,
+    domainRegistrar,
+    domainExpiresAt,
+    hasProviderKey,
+    hostingProvider,
+    serverHost,
+    hostingExpiresAt,
+    hostingAdminUrl,
+    hostingAdminId,
+    hostingAdminPassword,
+    clearHostingAdminPassword,
+    githubRepoUrl,
+    deployProvider,
+    deployAdminUrl,
+    serverNotes
+  };
+}
 
-  const finalProvider = hasProviderKey ? hostingProvider : (existing?.hosting_provider || "");
+function computeHostingSecretFields(existing: HostingInfoRow | null, input: ParsedHostingInput) {
+  const finalProvider = input.hasProviderKey ? input.hostingProvider : (existing?.hosting_provider || "");
   let pwCipher = existing?.hosting_admin_pw_ciphertext ?? null;
   let pwIv = existing?.hosting_admin_pw_iv ?? null;
   let pwTag = existing?.hosting_admin_pw_tag ?? null;
   let pwAlg = existing?.hosting_admin_pw_alg ?? null;
   let pwVer = existing?.hosting_admin_pw_key_version ?? null;
 
-  if (clearHostingAdminPassword) {
+  if (input.clearHostingAdminPassword) {
     pwCipher = null;
     pwIv = null;
     pwTag = null;
     pwAlg = null;
     pwVer = null;
-  } else if (hostingAdminPassword.length > 0) {
-    const enc = encryptSecret(hostingAdminPassword);
+  } else if (input.hostingAdminPassword.length > 0) {
+    const enc = encryptSecret(input.hostingAdminPassword);
     if (enc) {
       pwCipher = enc.ciphertext;
       pwIv = enc.iv;
@@ -271,6 +305,23 @@ async function upsertHostingInfoFromBody(
       pwVer = enc.keyVersion;
     }
   }
+
+  return { finalProvider, pwCipher, pwIv, pwTag, pwAlg, pwVer };
+}
+
+async function upsertHostingInfoFromBody(
+  projectId: string,
+  body: Record<string, unknown>,
+  canManageSecrets: boolean
+): Promise<void> {
+  const parsed = parseAndAuthorizeHostingInfo(body, canManageSecrets);
+  if (!parsed) return;
+
+  const existingRows = await db.sql<HostingInfoRow>`
+    SELECT * FROM hosting_info WHERE project_id = ${projectId}::uuid LIMIT 1
+  `;
+  const existing = existingRows[0] || null;
+  const { finalProvider, pwCipher, pwIv, pwTag, pwAlg, pwVer } = computeHostingSecretFields(existing, parsed);
 
   if (!existing) {
     await db.sql`
@@ -282,35 +333,35 @@ async function upsertHostingInfoFromBody(
         hosting_admin_pw_alg, hosting_admin_pw_key_version,
         github_repo_url, deploy_provider, deploy_admin_url, server_notes, updated_at
       ) VALUES (
-        ${projectId}::uuid, ${domainName}, ${domainRegistrar}, ${domainExpiresAt}::date,
-        ${finalProvider}, ${serverHost}, ${hostingExpiresAt}::date,
-        ${hostingAdminUrl}, ${hostingAdminId},
+        ${projectId}::uuid, ${parsed.domainName}, ${parsed.domainRegistrar}, ${parsed.domainExpiresAt}::date,
+        ${finalProvider}, ${parsed.serverHost}, ${parsed.hostingExpiresAt}::date,
+        ${parsed.hostingAdminUrl}, ${parsed.hostingAdminId},
         ${pwCipher}, ${pwIv}, ${pwTag},
         ${pwAlg}, ${pwVer},
-        ${githubRepoUrl}, ${deployProvider}, ${deployAdminUrl}, ${serverNotes}, NOW()
+        ${parsed.githubRepoUrl}, ${parsed.deployProvider}, ${parsed.deployAdminUrl}, ${parsed.serverNotes}, NOW()
       )
     `;
   } else {
     await db.sql`
       UPDATE hosting_info
       SET
-        domain_name = ${domainName},
-        domain_registrar = ${domainRegistrar},
-        domain_expires_at = ${domainExpiresAt}::date,
+        domain_name = ${parsed.domainName},
+        domain_registrar = ${parsed.domainRegistrar},
+        domain_expires_at = ${parsed.domainExpiresAt}::date,
         hosting_provider = ${finalProvider},
-        server_host = ${serverHost},
-        hosting_expires_at = ${hostingExpiresAt}::date,
-        hosting_admin_url = ${hostingAdminUrl},
-        hosting_admin_id = ${hostingAdminId},
+        server_host = ${parsed.serverHost},
+        hosting_expires_at = ${parsed.hostingExpiresAt}::date,
+        hosting_admin_url = ${parsed.hostingAdminUrl},
+        hosting_admin_id = ${parsed.hostingAdminId},
         hosting_admin_pw_ciphertext = ${pwCipher},
         hosting_admin_pw_iv = ${pwIv},
         hosting_admin_pw_tag = ${pwTag},
         hosting_admin_pw_alg = ${pwAlg},
         hosting_admin_pw_key_version = ${pwVer},
-        github_repo_url = ${githubRepoUrl},
-        deploy_provider = ${deployProvider},
-        deploy_admin_url = ${deployAdminUrl},
-        server_notes = ${serverNotes},
+        github_repo_url = ${parsed.githubRepoUrl},
+        deploy_provider = ${parsed.deployProvider},
+        deploy_admin_url = ${parsed.deployAdminUrl},
+        server_notes = ${parsed.serverNotes},
         updated_at = NOW()
       WHERE project_id = ${projectId}::uuid
     `;
@@ -358,7 +409,7 @@ export async function handleListProjects(req: Request, auth: AuthContext): Promi
     if (p.assignee_id) accessibleAssigneeIds.add(p.assignee_id);
   }
 
-  const todayMs = utcTodayMidnightMs();
+  const todayMs = businessTodayMidnightMs();
   const ql = q.toLowerCase();
   const counts: Record<string, number> = {
     all: 0,
@@ -497,7 +548,7 @@ export async function handleCreateProject(req: Request, auth: AuthContext, conte
   const userNameById = new Map(userRows.map((u) => [u.id, u.display_name || ""]));
 
   return jsonResponse(201, {
-    project: toProjectSummaryDto(proj, hiRows[0] || null, userNameById, utcTodayMidnightMs())
+    project: toProjectSummaryDto(proj, hiRows[0] || null, userNameById, businessTodayMidnightMs())
   });
 }
 
@@ -539,6 +590,7 @@ export async function handleGetProject(auth: AuthContext, projectId: string): Pr
     createdAt: toIsoTimestamp(a.created_at)
   }));
 
+  const isSuperAdmin = auth.user.role === "super_admin";
   const commentDtos = commentRows.map((c) => {
     const author = userMap.get(c.author_id);
     return {
@@ -552,17 +604,17 @@ export async function handleGetProject(auth: AuthContext, projectId: string): Pr
       editedAt: toIsoTimestamp(c.edited_at),
       isDeleted: c.is_deleted,
       deletedAt: toIsoTimestamp(c.deleted_at),
-      canEdit: !c.is_deleted && c.author_id === auth.user.id,
-      canDelete: !c.is_deleted && (c.author_id === auth.user.id || auth.user.role === "super_admin"),
-      canRestore: c.is_deleted && (c.author_id === auth.user.id || auth.user.role === "super_admin"),
+      canEdit: !c.is_deleted && canEdit && c.author_id === auth.user.id,
+      canDelete: !c.is_deleted && (isSuperAdmin || (canEdit && c.author_id === auth.user.id)),
+      canRestore: c.is_deleted && (isSuperAdmin || (canEdit && c.author_id === auth.user.id)),
       attachments: attDtos.filter((a) => a.commentId === c.id),
       createdAt: toIsoTimestamp(c.created_at)
     };
   });
 
-  const isSuperAdmin = auth.user.role === "super_admin";
   const hi = hiRows[0] || null;
-  const summaryDto = toProjectSummaryDto(proj, hi, userNameById, utcTodayMidnightMs());
+  const todayMs = businessTodayMidnightMs();
+  const summaryDto = toProjectSummaryDto(proj, hi, userNameById, todayMs);
 
   const resp: Record<string, unknown> = {
     project: {
@@ -570,7 +622,7 @@ export async function handleGetProject(auth: AuthContext, projectId: string): Pr
       summary: proj.summary || "",
       archivedAt: toIsoTimestamp(proj.archived_at)
     },
-    hostingInfo: toHostingDto(hi, proj.website_url),
+    hostingInfo: toHostingDto(hi, proj.website_url, todayMs),
     credentials: credRows.map(toSafeCredentialDto),
     comments: commentDtos,
     attachments: attDtos,
@@ -627,6 +679,7 @@ export async function handleUpdateProject(
   if (!VALID_STATUSES.has(status)) throw new HttpError(400, "올바른 진행 상태를 선택해 주세요.", "VALIDATION_ERROR");
 
   let nextAssigneeId = proj.assignee_id;
+  let assigneeToEnsureAccess: string | null = null;
   if (auth.user.role === "super_admin" && Object.prototype.hasOwnProperty.call(body, "assigneeId")) {
     const rawAid = getStr(body, "assigneeId").trim();
     if (!rawAid) {
@@ -636,32 +689,144 @@ export async function handleUpdateProject(
       const uRows = await db.sql<{ id: string }>`SELECT id FROM users WHERE id = ${rawAid}::uuid LIMIT 1`;
       if (uRows.length === 0) throw new HttpError(400, "유효하지 않은 담당자입니다.", "VALIDATION_ERROR");
       nextAssigneeId = rawAid;
-      await ensureProjectAccess(proj.id, rawAid, true, false, auth.user.id);
+      assigneeToEnsureAccess = rawAid;
     }
   }
 
-  const updatedRows = await db.sql<ProjectRow>`
-    UPDATE projects
-    SET
-      name = ${name},
-      client_name = ${clientName},
-      website_url = ${websiteUrl},
-      assignee_id = ${nextAssigneeId}::uuid,
-      status = ${status},
-      start_date = ${startDate}::date,
-      due_date = ${dueDate}::date,
-      summary = ${summary},
-      updated_at = NOW()
-    WHERE id = ${proj.id}::uuid
-    RETURNING *
-  `;
-  const updated = updatedRows[0];
-
+  // Pre-validate & authorize hostingInfo BEFORE any DB write so rejected requests never leave partial changes
+  let parsedHosting: ParsedHostingInput | null = null;
   if (Object.prototype.hasOwnProperty.call(body, "hostingInfo")) {
     const canManageSecrets =
       auth.user.role === "super_admin" || (canEdit && (await canViewCredentials(auth.user, proj)));
-    await upsertHostingInfoFromBody(proj.id, body, canManageSecrets);
+    parsedHosting = parseAndAuthorizeHostingInfo(body, canManageSecrets);
   }
+
+  const updated = await withTransaction<ProjectRow>(async (client) => {
+    const updatedRes = await client.query(
+      `UPDATE projects
+       SET
+         name = $1,
+         client_name = $2,
+         website_url = $3,
+         assignee_id = $4::uuid,
+         status = $5,
+         start_date = $6::date,
+         due_date = $7::date,
+         summary = $8,
+         updated_at = NOW()
+       WHERE id = $9::uuid
+       RETURNING *`,
+      [name, clientName, websiteUrl, nextAssigneeId, status, startDate, dueDate, summary, proj.id]
+    );
+    const nextProject = updatedRes.rows[0] as unknown as ProjectRow;
+
+    if (assigneeToEnsureAccess) {
+      await client.query(
+        `INSERT INTO project_access (project_id, user_id, can_edit, can_view_credentials, granted_by)
+         VALUES ($1::uuid, $2::uuid, TRUE, FALSE, $3::uuid)
+         ON CONFLICT (project_id, user_id) DO NOTHING`,
+        [proj.id, assigneeToEnsureAccess, auth.user.id]
+      );
+    }
+
+    if (parsedHosting) {
+      const existingRes = await client.query(
+        "SELECT * FROM hosting_info WHERE project_id = $1::uuid LIMIT 1",
+        [proj.id]
+      );
+      const existing = (existingRes.rows[0] as unknown as HostingInfoRow | undefined) || null;
+      const { finalProvider, pwCipher, pwIv, pwTag, pwAlg, pwVer } = computeHostingSecretFields(
+        existing,
+        parsedHosting
+      );
+
+      if (!existing) {
+        await client.query(
+          `INSERT INTO hosting_info (
+             project_id, domain_name, domain_registrar, domain_expires_at,
+             hosting_provider, server_host, hosting_expires_at,
+             hosting_admin_url, hosting_admin_id,
+             hosting_admin_pw_ciphertext, hosting_admin_pw_iv, hosting_admin_pw_tag,
+             hosting_admin_pw_alg, hosting_admin_pw_key_version,
+             github_repo_url, deploy_provider, deploy_admin_url, server_notes, updated_at
+           ) VALUES (
+             $1::uuid, $2, $3, $4::date,
+             $5, $6, $7::date,
+             $8, $9,
+             $10, $11, $12,
+             $13, $14,
+             $15, $16, $17, $18, NOW()
+           )`,
+          [
+            proj.id,
+            parsedHosting.domainName,
+            parsedHosting.domainRegistrar,
+            parsedHosting.domainExpiresAt,
+            finalProvider,
+            parsedHosting.serverHost,
+            parsedHosting.hostingExpiresAt,
+            parsedHosting.hostingAdminUrl,
+            parsedHosting.hostingAdminId,
+            pwCipher,
+            pwIv,
+            pwTag,
+            pwAlg,
+            pwVer,
+            parsedHosting.githubRepoUrl,
+            parsedHosting.deployProvider,
+            parsedHosting.deployAdminUrl,
+            parsedHosting.serverNotes
+          ]
+        );
+      } else {
+        await client.query(
+          `UPDATE hosting_info
+           SET
+             domain_name = $1,
+             domain_registrar = $2,
+             domain_expires_at = $3::date,
+             hosting_provider = $4,
+             server_host = $5,
+             hosting_expires_at = $6::date,
+             hosting_admin_url = $7,
+             hosting_admin_id = $8,
+             hosting_admin_pw_ciphertext = $9,
+             hosting_admin_pw_iv = $10,
+             hosting_admin_pw_tag = $11,
+             hosting_admin_pw_alg = $12,
+             hosting_admin_pw_key_version = $13,
+             github_repo_url = $14,
+             deploy_provider = $15,
+             deploy_admin_url = $16,
+             server_notes = $17,
+             updated_at = NOW()
+           WHERE project_id = $18::uuid`,
+          [
+            parsedHosting.domainName,
+            parsedHosting.domainRegistrar,
+            parsedHosting.domainExpiresAt,
+            finalProvider,
+            parsedHosting.serverHost,
+            parsedHosting.hostingExpiresAt,
+            parsedHosting.hostingAdminUrl,
+            parsedHosting.hostingAdminId,
+            pwCipher,
+            pwIv,
+            pwTag,
+            pwAlg,
+            pwVer,
+            parsedHosting.githubRepoUrl,
+            parsedHosting.deployProvider,
+            parsedHosting.deployAdminUrl,
+            parsedHosting.serverNotes,
+            proj.id
+          ]
+        );
+      }
+    }
+
+    return nextProject;
+  });
 
   await addAudit({
     actorId: auth.user.id,
@@ -681,7 +846,7 @@ export async function handleUpdateProject(
 
   return jsonResponse(200, {
     project: {
-      ...toProjectSummaryDto(updated, hiRows[0] || null, userNameById, utcTodayMidnightMs()),
+      ...toProjectSummaryDto(updated, hiRows[0] || null, userNameById, businessTodayMidnightMs()),
       summary: updated.summary || "",
       archivedAt: toIsoTimestamp(updated.archived_at)
     }
@@ -736,9 +901,7 @@ export async function handleUpdateProjectAccess(
   if (!proj) throw new HttpError(404, "프로젝트를 찾을 수 없습니다.", "NOT_FOUND");
 
   const entries = Array.isArray(body.entries) ? body.entries : [];
-  const client = await db.pool.connect();
-  try {
-    await client.query("BEGIN");
+  await withTransaction(async (client) => {
     await client.query("DELETE FROM project_access WHERE project_id = $1::uuid", [proj.id]);
 
     const seen = new Set<string>();
@@ -760,14 +923,7 @@ export async function handleUpdateProjectAccess(
         [proj.id, uid, canEdit, canViewCreds, auth.user.id]
       );
     }
-
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
-  }
+  });
 
   await addAudit({
     actorId: auth.user.id,

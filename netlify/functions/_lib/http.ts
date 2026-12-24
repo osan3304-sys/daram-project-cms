@@ -167,15 +167,73 @@ export function truncate(val: string, maxLen: number): string {
 
 export function toIsoTimestamp(val: string | Date | null | undefined): string | null {
   if (!val) return null;
-  if (val instanceof Date) return val.toISOString();
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val.toISOString();
   return String(val);
 }
 
 export function toIsoDateOnly(val: string | Date | null | undefined): string {
   if (!val) return "";
-  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return "";
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, "0");
+    const d = String(val.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
   const s = String(val);
   return s.length >= 10 ? s.slice(0, 10) : s;
+}
+
+export const BUSINESS_TIME_ZONE = "Asia/Seoul";
+
+export function getBusinessDateParts(
+  now: Date = new Date(),
+  timeZone: string = BUSINESS_TIME_ZONE
+): { year: number; month: number; day: number } | null {
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(now);
+  const year = Number(parts.find((p) => p.type === "year")?.value);
+  const month = Number(parts.find((p) => p.type === "month")?.value);
+  const day = Number(parts.find((p) => p.type === "day")?.value);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  return { year, month, day };
+}
+
+export function businessTodayIsoDate(
+  now: Date = new Date(),
+  timeZone: string = BUSINESS_TIME_ZONE
+): string {
+  const parts = getBusinessDateParts(now, timeZone);
+  if (!parts) return "";
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+}
+
+export function businessTodayMidnightMs(
+  now: Date = new Date(),
+  timeZone: string = BUSINESS_TIME_ZONE
+): number {
+  const parts = getBusinessDateParts(now, timeZone);
+  if (!parts) return NaN;
+  return Date.UTC(parts.year, parts.month - 1, parts.day);
+}
+
+export function daysBetweenIsoAndToday(isoDate: string, todayMs: number): number | null {
+  if (!isoDate || !Number.isFinite(todayMs)) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return Math.round((dt.getTime() - todayMs) / (24 * 60 * 60 * 1000));
 }
 
 export function isUuid(val: string): boolean {
