@@ -116,6 +116,17 @@ export function showToast(message, type = "default") {
 let activeModalEscHandler = null;
 let activeBeforeClose = null;
 let activeOnClose = null;
+let previousActiveElement = null;
+
+function getFocusableElements(container) {
+  if (!container) return [];
+  const candidates = container.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  );
+  return Array.from(candidates).filter(
+    (el) => !el.hidden && !el.closest("[hidden]") && el.getClientRects().length > 0
+  );
+}
 
 export function openModal({ title, bodyHtml, size = "default", panelClass = "", beforeClose = null, onClose = null, onMount }) {
   if (typeof activeOnClose === "function") {
@@ -127,6 +138,10 @@ export function openModal({ title, bodyHtml, size = "default", panelClass = "", 
   const titleEl = document.getElementById("modalTitle");
   const bodyEl = document.getElementById("modalBody");
   const closeBtn = document.getElementById("modalCloseBtn");
+
+  if (!previousActiveElement && document.activeElement instanceof HTMLElement && !root.contains(document.activeElement)) {
+    previousActiveElement = document.activeElement;
+  }
 
   panel.className = "modal-panel";
   if (size === "sm") panel.classList.add("modal-sm");
@@ -150,7 +165,25 @@ export function openModal({ title, bodyHtml, size = "default", panelClass = "", 
 
   if (activeModalEscHandler) document.removeEventListener("keydown", activeModalEscHandler);
   activeModalEscHandler = (e) => {
-    if (e.key === "Escape") requestClose(false);
+    if (e.key === "Escape") {
+      requestClose(false);
+      return;
+    }
+    if (e.key === "Tab") {
+      const focusables = getFocusableElements(panel);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !panel.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !panel.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
   };
   document.addEventListener("keydown", activeModalEscHandler);
 
@@ -179,8 +212,13 @@ export function closeModal(force = false) {
     document.removeEventListener("keydown", activeModalEscHandler);
     activeModalEscHandler = null;
   }
+  const restoreEl = previousActiveElement;
+  previousActiveElement = null;
   if (typeof cleanup === "function") {
     try { cleanup(); } catch { /* ignore */ }
+  }
+  if (restoreEl && restoreEl.isConnected && typeof restoreEl.focus === "function") {
+    try { restoreEl.focus(); } catch { /* ignore */ }
   }
   return true;
 }

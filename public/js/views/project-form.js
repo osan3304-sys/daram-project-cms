@@ -110,9 +110,14 @@ export function openProjectFormModal({
     panelClass: "has-sticky-form",
     beforeClose() {
       if (!dirty || isSubmitting || !modalBodyRef) return true;
+      const footerEl = modalBodyRef.querySelector(".modal-footer-sticky");
       const guardBar = modalBodyRef.querySelector("#pfUnsavedBar");
       if (guardBar) {
         guardBar.hidden = false;
+        if (footerEl) {
+          footerEl.classList.add("is-guard-open");
+          footerEl.scrollTop = 0;
+        }
         guardBar.scrollIntoView({ block: "nearest" });
         const keepBtn = guardBar.querySelector("#pfKeepEditingBtn");
         if (keepBtn) keepBtn.focus({ preventScroll: true });
@@ -318,7 +323,7 @@ export function openProjectFormModal({
           </div>
 
           <div class="modal-footer-row">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="modal-footer-meta">
               <span id="pfDirtyBadge" class="badge badge-warning" hidden>미저장 변경사항 있음</span>
               <span id="pfCleanHint" class="field-hint">필수 항목(*) 입력 후 저장해 주세요.</span>
             </div>
@@ -338,6 +343,7 @@ export function openProjectFormModal({
       const submitBtn = bodyEl.querySelector("#pfSubmitBtn");
       const dirtyBadge = bodyEl.querySelector("#pfDirtyBadge");
       const cleanHint = bodyEl.querySelector("#pfCleanHint");
+      const footerEl = bodyEl.querySelector(".modal-footer-sticky");
       const unsavedBar = bodyEl.querySelector("#pfUnsavedBar");
       const summaryInput = bodyEl.querySelector("#pfSummary");
       const summaryCount = bodyEl.querySelector("#pfSummaryCount");
@@ -350,7 +356,10 @@ export function openProjectFormModal({
         dirty = nowSnap !== initialSnapshot;
         dirtyBadge.hidden = !dirty;
         cleanHint.hidden = dirty;
-        if (!dirty) unsavedBar.hidden = true;
+        if (!dirty) {
+          unsavedBar.hidden = true;
+          if (footerEl) footerEl.classList.remove("is-guard-open");
+        }
       };
 
       summaryInput.addEventListener("input", () => {
@@ -410,12 +419,21 @@ export function openProjectFormModal({
       bodyEl.querySelector('[data-act="cancel"]').addEventListener("click", () => requestClose(false));
       bodyEl.querySelector("#pfKeepEditingBtn").addEventListener("click", () => {
         unsavedBar.hidden = true;
+        if (footerEl) {
+          footerEl.classList.remove("is-guard-open");
+          footerEl.scrollTop = 0;
+        }
         bodyEl.scrollTop = 0;
         form.scrollTop = 0;
         const focusTarget = (lastFocusedField && lastFocusedField.isConnected && !lastFocusedField.disabled)
           ? lastFocusedField
           : bodyEl.querySelector("#pfName");
-        if (focusTarget) focusTarget.focus({ preventScroll: true });
+        if (focusTarget) {
+          if (typeof focusTarget.scrollIntoView === "function") {
+            focusTarget.scrollIntoView({ block: "nearest" });
+          }
+          focusTarget.focus({ preventScroll: true });
+        }
       });
       bodyEl.querySelector("#pfDiscardCloseBtn").addEventListener("click", () => {
         dirty = false;
@@ -426,6 +444,7 @@ export function openProjectFormModal({
         e.preventDefault();
         errBox.hidden = true;
         unsavedBar.hidden = true;
+        if (footerEl) footerEl.classList.remove("is-guard-open");
 
         const payload = readFormPayload(bodyEl);
         if (!payload.name || !payload.clientName) {
