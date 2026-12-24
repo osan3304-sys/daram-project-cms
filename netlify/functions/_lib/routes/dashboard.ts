@@ -1,8 +1,8 @@
 import { getScopedFilterUsers } from "../auth.js";
 import { db } from "../db.js";
-import { extractDomainFromUrl, jsonResponse, toIsoDateOnly, toIsoTimestamp } from "../http.js";
+import { businessTodayMidnightMs, daysBetweenIsoAndToday, extractDomainFromUrl, jsonResponse, toIsoDateOnly, toIsoTimestamp } from "../http.js";
 import { AuditLogRow, AuthContext, HostingInfoRow, ProjectAccessRow, ProjectRow } from "../types.js";
-import { daysBetweenIsoAndToday, matchesAssigneeFilter, toProjectSummaryDto, utcTodayMidnightMs } from "./projects.js";
+import { matchesAssigneeFilter, toProjectSummaryDto } from "./projects.js";
 
 export async function handleDashboard(req: Request, auth: AuthContext): Promise<Response> {
   const url = new URL(req.url);
@@ -58,7 +58,7 @@ export async function handleDashboard(req: Request, auth: AuthContext): Promise<
     if (!p.assignee_id) unassignedCount += 1;
   }
 
-  const todayMs = utcTodayMidnightMs();
+  const todayMs = businessTodayMidnightMs();
   const recentProjects = active
     .slice(0, 6)
     .map((p) => toProjectSummaryDto(p, hostingByProject.get(p.id) || null, userNameById, todayMs));

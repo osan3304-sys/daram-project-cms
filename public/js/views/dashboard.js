@@ -19,10 +19,19 @@ const PERIOD_OPTIONS = [
   { value: 90, label: "최근 90일" }
 ];
 
-function formatKoreanToday() {
-  const now = new Date();
-  const weekdays = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
-  return `${now.getFullYear()}년 ${now.getMonth() + 1}월 ${now.getDate()}일 ${weekdays[now.getDay()]}`;
+function formatKoreanToday(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    weekday: "long"
+  }).formatToParts(now);
+  const year = parts.find((p) => p.type === "year")?.value || "";
+  const month = parts.find((p) => p.type === "month")?.value || "";
+  const day = parts.find((p) => p.type === "day")?.value || "";
+  const weekday = parts.find((p) => p.type === "weekday")?.value || "";
+  return `${year}년 ${month}월 ${day}일 ${weekday}`;
 }
 
 export async function renderDashboardView(container, ctx, queryParams = {}) {

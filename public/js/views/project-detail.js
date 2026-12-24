@@ -15,13 +15,33 @@ import {
 } from "../utils.js";
 import { openProjectFormModal } from "./project-form.js";
 
-function computeDaysFromIsoDate(isoDate) {
+const BUSINESS_TIME_ZONE = "Asia/Seoul";
+
+function getBusinessTodayUtcMs(now = new Date(), timeZone = BUSINESS_TIME_ZONE) {
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(now);
+  const y = Number(parts.find((p) => p.type === "year")?.value);
+  const mo = Number(parts.find((p) => p.type === "month")?.value);
+  const d = Number(parts.find((p) => p.type === "day")?.value);
+  if (!Number.isInteger(y) || !Number.isInteger(mo) || !Number.isInteger(d)) return null;
+  return Date.UTC(y, mo - 1, d);
+}
+
+function computeDaysFromIsoDate(isoDate, now = new Date()) {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
   const parts = isoDate.split("-").map(Number);
-  const target = new Date(parts[0], parts[1] - 1, parts[2]);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((target.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  if (dt.getUTCFullYear() !== parts[0] || dt.getUTCMonth() !== parts[1] - 1 || dt.getUTCDate() !== parts[2]) {
+    return null;
+  }
+  const todayMs = getBusinessTodayUtcMs(now);
+  if (todayMs === null) return null;
+  return Math.round((dt.getTime() - todayMs) / (24 * 60 * 60 * 1000));
 }
 
 export async function renderProjectDetailView(container, ctx, projectId, queryParams = {}) {
@@ -66,8 +86,10 @@ export async function renderProjectDetailView(container, ctx, projectId, queryPa
     const extDeploy = safeExternalUrl(h.deployAdminUrl);
     const extHostingAdmin = safeExternalUrl(h.hostingAdminUrl);
 
-    const domainDaysLeft = computeDaysFromIsoDate(h.domainExpiresAt);
-    const hostingDaysLeft = computeDaysFromIsoDate(h.hostingExpiresAt);
+    const domainDaysLeft =
+      typeof h.domainDaysLeft === "number" ? h.domainDaysLeft : computeDaysFromIsoDate(h.domainExpiresAt);
+    const hostingDaysLeft =
+      typeof h.hostingDaysLeft === "number" ? h.hostingDaysLeft : computeDaysFromIsoDate(h.hostingExpiresAt);
     const standaloneAttachments = attachments.filter((a) => !a.commentId);
     const hasSummary = Boolean(String(p.summary || "").trim());
     const hasHostingAdminInfo = Boolean(h.hostingAdminUrl || h.hostingAdminId || h.hasHostingAdminPassword);
@@ -300,10 +322,12 @@ export async function renderProjectDetailView(container, ctx, projectId, queryPa
                   <h2 class="card-title">프로젝트 자료 첨부</h2>
                   <p class="card-subtitle">비공개 저장소 보관 · 접근 권한자 전용 (1회 합산 최대 4MB, 최대 5개)</p>
                 </div>
-                <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
-                  ${icons.paperclip}<span>파일 추가</span>
-                  <input type="file" id="projectFilesInput" multiple hidden />
-                </label>
+                ${perms.canEdit ? `
+                  <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                    ${icons.paperclip}<span>파일 추가</span>
+                    <input type="file" id="projectFilesInput" multiple hidden />
+                  </label>
+                ` : `<span class="badge badge-neutral">열람 전용</span>`}
               </div>
               ${standaloneAttachments.length === 0 ? `
                 <p class="card-subtitle" style="margin:0;">등록된 프로젝트 자료가 없습니다.</p>
@@ -313,7 +337,7 @@ export async function renderProjectDetailView(container, ctx, projectId, queryPa
                     <div class="attachment-chip">
                       <a href="${esc(a.downloadUrl)}" target="_blank" rel="noopener noreferrer">${esc(a.originalFilename)}</a>
                       <span class="attachment-size">${esc(formatBytes(a.sizeBytes))}</span>
-                      ${(a.uploaderId === ctx.user.id || ctx.user.role === "super_admin")
+                      ${(ctx.user.role === "super_admin" || (perms.canEdit && a.uploaderId === ctx.user.id))
                         ? `<button type="button" class="btn btn-ghost btn-sm" style="min-height:32px;padding:0 8px;color:var(--color-danger);" data-del-att="${esc(a.id)}" aria-label="첨부파일 삭제">✕</button>`
                         : ""}
                     </div>
@@ -332,24 +356,30 @@ export async function renderProjectDetailView(container, ctx, projectId, queryPa
             </div>
           </div>
 
-          <div class="inline-alert inline-alert-info" style="margin-bottom:14px;">
-            댓글은 프로젝트 작업 기록입니다. 비밀번호, API 키, 고객 개인정보를 본문에 입력하지 마세요.
-          </div>
-
-          <form id="commentForm" class="comment-composer">
-            <label for="commentBodyInput" class="field-label">새 작업 기록 작성</label>
-            <textarea id="commentBodyInput" class="textarea" required placeholder="진행 내용, 고객사 요청사항, 배포 확인 내역 등을 기록하세요..."></textarea>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
-                  ${icons.paperclip}<span>파일 첨부 (다중)</span>
-                  <input type="file" id="commentFilesInput" multiple hidden />
-                </label>
-                <span id="commentFilesPreview" class="field-hint">선택된 파일 없음</span>
-              </div>
-              <button type="submit" class="btn btn-primary btn-sm" id="commentSubmitBtn">댓글 등록</button>
+          ${perms.canEdit ? `
+            <div class="inline-alert inline-alert-info" style="margin-bottom:14px;">
+              댓글은 프로젝트 작업 기록입니다. 비밀번호, API 키, 고객 개인정보를 본문에 입력하지 마세요.
             </div>
-          </form>
+
+            <form id="commentForm" class="comment-composer">
+              <label for="commentBodyInput" class="field-label">새 작업 기록 작성</label>
+              <textarea id="commentBodyInput" class="textarea" required placeholder="진행 내용, 고객사 요청사항, 배포 확인 내역 등을 기록하세요..."></textarea>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                    ${icons.paperclip}<span>파일 첨부 (다중)</span>
+                    <input type="file" id="commentFilesInput" multiple hidden />
+                  </label>
+                  <span id="commentFilesPreview" class="field-hint">선택된 파일 없음</span>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm" id="commentSubmitBtn">댓글 등록</button>
+              </div>
+            </form>
+          ` : `
+            <div class="inline-alert inline-alert-info" style="margin-bottom:14px;">
+              열람 전용 권한입니다. 댓글 작성 및 파일 첨부는 편집 권한이 필요합니다.
+            </div>
+          `}
 
           ${comments.length === 0 ? `
             <div class="empty-state" style="padding:28px 12px;">
@@ -610,19 +640,21 @@ export async function renderProjectDetailView(container, ctx, projectId, queryPa
     container.querySelectorAll("[data-reveal-cred]").forEach(bindCredReveal);
 
     const projFilesInput = container.querySelector("#projectFilesInput");
-    projFilesInput.addEventListener("change", async () => {
-      const files = Array.from(projFilesInput.files || []);
-      if (files.length === 0) return;
-      try {
-        await uploadSelectedFiles(p.id, null, files);
-        showToast(`파일 ${files.length}건이 첨부되었습니다.`, "success");
-        loadAndRender();
-      } catch (err) {
-        showToast(err.message, "error");
-      } finally {
-        projFilesInput.value = "";
-      }
-    });
+    if (projFilesInput) {
+      projFilesInput.addEventListener("change", async () => {
+        const files = Array.from(projFilesInput.files || []);
+        if (files.length === 0) return;
+        try {
+          await uploadSelectedFiles(p.id, null, files);
+          showToast(`파일 ${files.length}건이 첨부되었습니다.`, "success");
+          loadAndRender();
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          projFilesInput.value = "";
+        }
+      });
+    }
 
     container.querySelectorAll("[data-del-att]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -646,34 +678,39 @@ export async function renderProjectDetailView(container, ctx, projectId, queryPa
 
     const commentFilesInput = container.querySelector("#commentFilesInput");
     const commentFilesPreview = container.querySelector("#commentFilesPreview");
-    commentFilesInput.addEventListener("change", () => {
-      const files = Array.from(commentFilesInput.files || []);
-      commentFilesPreview.textContent = files.length === 0
-        ? "선택된 파일 없음"
-        : `${files.length}개 선택됨: ${files.map((f) => f.name).join(", ")}`;
-    });
+    if (commentFilesInput && commentFilesPreview) {
+      commentFilesInput.addEventListener("change", () => {
+        const files = Array.from(commentFilesInput.files || []);
+        commentFilesPreview.textContent = files.length === 0
+          ? "선택된 파일 없음"
+          : `${files.length}개 선택됨: ${files.map((f) => f.name).join(", ")}`;
+      });
+    }
 
-    container.querySelector("#commentForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const bodyInput = container.querySelector("#commentBodyInput");
-      const submitBtn = container.querySelector("#commentSubmitBtn");
-      const text = bodyInput.value.trim();
-      const files = Array.from(commentFilesInput.files || []);
-      if (!text) return;
+    const commentForm = container.querySelector("#commentForm");
+    if (commentForm) {
+      commentForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const bodyInput = container.querySelector("#commentBodyInput");
+        const submitBtn = container.querySelector("#commentSubmitBtn");
+        const text = bodyInput.value.trim();
+        const files = commentFilesInput ? Array.from(commentFilesInput.files || []) : [];
+        if (!text) return;
 
-      submitBtn.disabled = true;
-      try {
-        const res = await api.createComment(p.id, text);
-        if (files.length > 0 && res.comment && res.comment.id) {
-          await uploadSelectedFiles(p.id, res.comment.id, files);
+        submitBtn.disabled = true;
+        try {
+          const res = await api.createComment(p.id, text);
+          if (files.length > 0 && res.comment && res.comment.id) {
+            await uploadSelectedFiles(p.id, res.comment.id, files);
+          }
+          showToast("작업 댓글이 등록되었습니다.", "success");
+          loadAndRender();
+        } catch (err) {
+          showToast(err.message, "error");
+          submitBtn.disabled = false;
         }
-        showToast("작업 댓글이 등록되었습니다.", "success");
-        loadAndRender();
-      } catch (err) {
-        showToast(err.message, "error");
-        submitBtn.disabled = false;
-      }
-    });
+      });
+    }
 
     container.querySelectorAll("[data-edit-comment]").forEach((btn) => {
       btn.addEventListener("click", () => {

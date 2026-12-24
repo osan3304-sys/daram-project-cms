@@ -5,6 +5,63 @@ import { HttpError } from "./types.js";
 
 export const db = getDatabase();
 
+export interface TransactionQueryResult {
+  rows: Record<string, unknown>[];
+}
+
+export interface TransactionClient {
+  query(sql: string, values?: unknown[]): Promise<TransactionQueryResult>;
+}
+
+/**
+ * Runs a PostgreSQL interactive transaction (`BEGIN` / `COMMIT` / `ROLLBACK`).
+ * - In `serverless` driver mode (Neon WebSocket Pool), creates a request-scoped pool
+ *   and closes it via `pool.end()` in `finally` so WebSocket connections are never leaked
+ *   or reused stale across serverless invocations.
+ * - In `server` driver mode (local `pg.Pool` / PGlite), reuses the shared `db.pool`
+ *   and releases only the checked-out client.
+ */
+export async function withTransaction<T>(
+  fn: (client: TransactionClient) => Promise<T>
+): Promise<T> {
+  const isServerless = db.driver === "serverless";
+  const activeDb = isServerless ? getDatabase() : db;
+  let rawClient: (TransactionClient & { release: () => void }) | null = null;
+  try {
+    rawClient = (await activeDb.pool.connect()) as TransactionClient & {
+      release: () => void;
+    };
+    await rawClient.query("BEGIN");
+    const result = await fn(rawClient);
+    await rawClient.query("COMMIT");
+    return result;
+  } catch (err) {
+    if (rawClient) {
+      try {
+        await rawClient.query("ROLLBACK");
+      } catch {
+        // ignore rollback error so original error propagates
+      }
+    }
+    throw err;
+  } finally {
+    if (rawClient) {
+      try {
+        rawClient.release();
+      } catch {
+        // ignore release error
+      }
+    }
+    if (isServerless) {
+      try {
+        await activeDb.pool.end();
+      } catch {
+        // ignore pool close error
+      }
+    }
+  }
+}
+
 let bootstrapVerified = false;
 
 /**
