@@ -1587,6 +1587,13 @@
   flex-wrap: wrap;
 }
 
+.modal-footer-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .unsaved-guard-bar {
   padding: var(--space-3) var(--space-4);
   border-radius: 10px;
@@ -1711,5 +1718,82 @@
   .form-section-tabs {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
+  }
+  .form-section-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .form-section-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}
+
+/* Short-viewport / 200% zoom modal budget (e.g. 1024x640 @ 200% = 512x320 CSS px) */
+@media (max-height: 520px) {
+  .modal-backdrop {
+    padding: 6px;
+  }
+  .modal-panel {
+    max-height: calc(100vh - 12px);
+    max-height: calc(100dvh - 12px);
+  }
+  .modal-header {
+    padding: 8px 14px;
+  }
+  .modal-title {
+    font-size: var(--text-base);
+  }
+  .modal-header .icon-btn {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .form-section-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px 14px;
+    gap: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .form-section-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 0.8125rem;
+  }
+  .modal-scroll-area {
+    padding: 10px 14px;
+    gap: 12px;
+  }
+  .form-section-box {
+    padding: 12px;
+    gap: 10px;
+  }
+  .textarea-summary {
+    min-height: 96px;
+  }
+  .modal-footer-sticky {
+    padding: 8px 14px;
+    gap: 6px;
+    max-height: 52%;
+  }
+  .modal-footer-row {
+    gap: 8px;
+  }
+  .modal-footer-meta #pfCleanHint,
+  .modal-footer-sticky.is-guard-open .modal-footer-meta {
+    display: none;
+  }
+  .modal-footer-sticky .btn {
+    min-height: 38px;
+    padding: 6px 12px;
+  }
+  .unsaved-guard-bar {
+    padding: 8px 10px;
+    gap: 6px;
+    font-size: 0.8125rem;
   }
 }
